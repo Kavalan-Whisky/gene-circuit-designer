@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>合成基因電路設計器 Gene Circuit Designer</title>
+<style>
+:root{--bg:#140d20;--card:#201735;--card2:#281d42;--ink:#f2edff;--mut:#b3a6d6;--acc:#ff7ab6;--acc2:#57d9a3;--acc3:#6cb8ff;--acc4:#ffd166;--line:#3d2f63}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:radial-gradient(900px 500px at 85% -10%,#3a2566,var(--bg));color:var(--ink)}
+header{padding:28px 18px 8px;max-width:1100px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,40px)}h1 .en{color:var(--acc);font-size:.52em;display:block;letter-spacing:.04em}
+.sub{color:var(--mut);line-height:1.6;max-width:820px}
+main{max-width:1100px;margin:auto;padding:14px 18px 30px;display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:880px){main{grid-template-columns:380px 1fr}}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{margin:0 0 10px;font-size:17px}label{display:block;color:var(--mut);font-size:13px;margin:12px 0 5px}
+select{width:100%;background:#180f2e;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14.5px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+button{background:var(--acc);color:#2b0a1a;border:0;border-radius:10px;padding:11px 12px;font-weight:700;cursor:pointer;font-size:14.5px}
+button.ghost{background:#180f2e;color:var(--ink);border:1px solid var(--line);font-weight:600}
+button:active{transform:translateY(1px)}
+canvas{width:100%;height:auto;display:block;background:#180f2e;border:1px solid var(--line);border-radius:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:12px 0}
+.stat{background:#180f2e;border:1px solid var(--line);border-radius:12px;padding:10px}.stat b{display:block;font-size:18px;color:var(--acc4)}.stat span{color:var(--mut);font-size:12px}
+.note{color:var(--mut);font-size:13px;line-height:1.65}
+.parts{display:grid;gap:8px;margin-top:8px}
+.part{display:flex;align-items:center;gap:10px;background:#180f2e;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:13.5px}
+.chip{border-radius:999px;padding:3px 10px;font-weight:700;font-size:12px;color:#140d20;white-space:nowrap}
+.prom{background:var(--acc4)}.rbs{background:var(--acc3)}.cds{background:var(--acc)}.term{background:#9aa7cc}
+.arrow{color:var(--mut);text-align:center;font-size:12px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:13px;margin-top:8px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+footer{max-width:1100px;margin:auto;padding:0 18px 34px;color:var(--mut);font-size:13px;line-height:1.7}
+details{margin-top:10px}summary{cursor:pointer;color:var(--acc3)}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px;line-height:1.65;word-break:break-all}
+</style>
+</head>
+<body>
+<header>
+<h1>合成基因電路設計器<span class="en">GENE CIRCUIT DESIGNER · HILL-FUNCTION ODE</span></h1>
+<p class="sub">拼裝啟動子／RBS／抑制子元件，以 Hill 函數常微分方程（RK4 積分）模擬雙穩態 toggle switch 與三基因 repressilator 振盪器，並做穩態求解與 Jacobian 穩定性分析。</p>
+</header>
+<main>
+<section class="card">
+<h2>電路與元件</h2>
+<label for="circuit">電路拓撲</label>
+<select id="circuit">
+<option value="toggle">Toggle Switch（雙穩態開關，Gardner 2000）</option>
+<option value="repressilator">Repressilator（三基因振盪器，Elowitz 2000）</option>
+<option value="feedback">負回饋 Negative Feedback（單基因自抑制）</option>
+</select>
+<label for="promoter">啟動子強度 Promoter</label>
+<select id="promoter">
+<option value="0.4">弱 Weak（×0.4）</option>
+<option value="1" selected>中 Medium（×1.0）</option>
+<option value="2.2">強 Strong（×2.2）</option>
+</select>
+<label for="rbs">RBS 翻譯效率</label>
+<select id="rbs">
+<option value="0.5">弱 RBS（×0.5）</option>
+<option value="1" selected>標準 RBS（×1.0）</option>
+<option value="1.8">強 RBS（×1.8）</option>
+</select>
+<div class="parts" id="parts"></div>
+<label>基礎表現 α（promoter×RBS 後有效值見右側）：<span id="alphaVal">6.0</span></label>
+<input type="range" id="alpha" min="0.5" max="30" step="0.5" value="6">
+<label>Hill 係數 n（合作性）：<span id="nVal">2.0</span></label>
+<input type="range" id="hillN" min="1" max="4" step="0.25" value="2">
+<label>洩漏表現 leak α₀：<span id="leakVal">0.05</span></label>
+<input type="range" id="leak" min="0" max="1" step="0.05" value="0.05">
+<label>蛋白降解率 β（repressilator）：<span id="betaVal">0.50</span></label>
+<input type="range" id="beta" min="0.1" max="2" step="0.05" value="0.5">
+<label>模擬時間 T：<span id="tVal">60</span></label>
+<input type="range" id="duration" min="20" max="160" step="10" value="60">
+<div class="row" style="margin-top:16px">
+<button id="runBtn">模擬 Simulate</button>
+<button id="pulseBtn" class="ghost">誘導脈衝 Pulse</button>
+</div>
+<p class="note" id="pulseNote">Toggle 模式下「誘導脈衝」會短暫壓制目前佔優勢的抑制子，觀察狀態是否翻轉（記憶效應）。Repressilator 模式則擾動初始條件。</p>
+<details>
+<summary>模型方程式</summary>
+<p class="note mono">Toggle: du/dt = α₀ + α/(1+vⁿ) − u；dv/dt = α₀ + α/(1+uⁿ) − v<br>
+Repressilator: dmᵢ/dt = −mᵢ + α₀ + α/(1+pᵢ₋₁ⁿ)；dpᵢ/dt = −β(pᵢ − mᵢ)<br>
+負回饋: dx/dt = α₀ + α/(1+xⁿ) − x</p>
+<p class="note">濃度已無因次化（K=1）。Toggle 穩態由零斜線交點掃描求得，穩定性以 Jacobian 特徵值判定（實部皆負 = 穩定節點；一正一負 = 鞍點）。參數為教學示意，未校準至任何真實元件（BioBrick 等）量測值。</p>
+</details>
+</section>
+<section class="card">
+<h2>模擬結果</h2>
+<div class="stats">
+<div class="stat"><b id="stAlpha">–</b><span>有效 α（元件匹配後）</span></div>
+<div class="stat"><b id="stRegime">–</b><span>動力學狀態</span></div>
+<div class="stat"><b id="stSteady">–</b><span>穩態數（toggle）</span></div>
+<div class="stat"><b id="stPeriod">–</b><span>振盪週期（若有）</span></div>
+</div>
+<canvas id="ts" width="920" height="420"></canvas>
+<div class="legend" id="legend"></div>
+<h2 style="margin-top:20px" id="phaseTitle">相平面與零斜線（Toggle）</h2>
+<canvas id="phase" width="920" height="480"></canvas>
+<p class="note" id="analysis"></p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本頁為非營利教育用途之教學模型。Hill 函數 ODE 為簡化示意，未含隨機性（Gillespie）、生長稀釋、資源競爭與宿主負擔；參數未對應任何真實生物元件，不應作為濕實驗設計或生物安全決策依據。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- Hill functions ---------- */
+function hillRepress(x,K,n){K=K==null?1:K;n=n==null?2:n;return 1/(1+Math.pow(Math.max(0,x)/K,n));}
+function hillActivate(x,K,n){K=K==null?1:K;n=n==null?2:n;var xn=Math.pow(Math.max(0,x)/K,n);return xn/(1+xn);}
+/* ---------- generic RK4 ---------- */
+function rk4(deriv,y0,T,dt){
+ dt=dt||0.02;var steps=Math.max(1,Math.round(T/dt)),y=y0.slice(),out=[{t:0,y:y.slice()}];
+ function add(yv,k,h){return yv.map(function(v,i){return v+h*k[i];});}
+ for(var s=1;s<=steps;s++){
+  var t=(s-1)*dt;
+  var k1=deriv(t,y),k2=deriv(t+dt/2,add(y,k1,dt/2)),
+      k3=deriv(t+dt/2,add(y,k2,dt/2)),k4=deriv(t+dt,add(y,k3,dt));
+  y=y.map(function(v,i){return Math.max(0,v+dt*(k1[i]+2*k2[i]+2*k3[i]+k4[i])/6);});
+  out.push({t:s*dt,y:y.slice()});
+ }
+ return out;
+}
+/* ---------- toggle switch ---------- */
+function toggleDeriv(p){
+ return function(t,y){
+  var pulseU=0,pulseV=0;
+  if(p.pulse&&t>=p.pulse.start&&t<p.pulse.start+p.pulse.duration){
+   if(p.pulse.target==="u")pulseU=p.pulse.strength;else pulseV=p.pulse.strength;
+  }
+  return[p.leak+p.alpha*hillRepress(y[1],1,p.n)-y[0]-pulseU*y[0],
+         p.leak+p.alpha*hillRepress(y[0],1,p.n)-y[1]-pulseV*y[1]];
+ };
+}
+function simulateToggle(p){
+ p=Object.assign({alpha:6,n:2,leak:0.05,T:60,dt:0.02,y0:[3,0.2]},p||{});
+ return rk4(toggleDeriv(p),p.y0,p.T,p.dt);
+}
+/* steady states: u = f(v), v = f(u) -> scan g(u)=f(f(u))-u sign changes, bisect */
+function steadyStatesToggle(p){
+ p=Object.assign({alpha:6,n:2,leak:0.05},p||{});
+ function f(x){return p.leak+p.alpha*hillRepress(x,1,p.n);}
+ function g(u){return f(f(u))-u;}
+ var roots=[],N=4000,hi=p.leak+p.alpha+1,prevU=0,prevG=g(0);
+ for(var i=1;i<=N;i++){
+  var u=hi*i/N,gu=g(u);
+  if(prevG===0)roots.push(prevU);
+  else if(gu*prevG<0){
+   var a=prevU,b=u;
+   for(var it=0;it<80;it++){var m=(a+b)/2;if(g(a)*g(m)<=0)b=m;else a=m;}
+   roots.push((a+b)/2);
+  }
+  prevU=u;prevG=gu;
+ }
+ /* dedupe */
+ roots=roots.filter(function(r,i){return i===0||Math.abs(r-roots[i-1])>1e-6;});
+ return roots.map(function(u){
+  var v=f(u),eig=eigenvalues2x2(jacobianToggle(u,v,p));
+  return{u:u,v:v,eigenvalues:eig,stable:eig.every(function(e){return e.re<0;})};
+ });
+}
+function jacobianToggle(u,v,p){
+ p=Object.assign({alpha:6,n:2,leak:0.05},p||{});
+ function dhill(x){ /* d/dx alpha/(1+x^n) */
+  return -p.alpha*p.n*Math.pow(Math.max(x,1e-12),p.n-1)/Math.pow(1+Math.pow(x,p.n),2);
+ }
+ return[[-1,dhill(v)],[dhill(u),-1]];
+}
+function eigenvalues2x2(J){
+ var tr=J[0][0]+J[1][1],det=J[0][0]*J[1][1]-J[0][1]*J[1][0];
+ var disc=tr*tr/4-det;
+ if(disc>=0){var s=Math.sqrt(disc);return[{re:tr/2+s,im:0},{re:tr/2-s,im:0}];}
+ var si=Math.sqrt(-disc);return[{re:tr/2,im:si},{re:tr/2,im:-si}];
+}
+/* ---------- repressilator ---------- */
+function simulateRepressilator(p){
+ p=Object.assign({alpha:20,n:3,leak:0.05,beta:0.5,T:120,dt:0.02,
+  y0:[1,0,0,0,0,0]},p||{}); /* m1 m2 m3 p1 p2 p3 */
+ var deriv=function(t,y){
+  var d=[0,0,0,0,0,0];
+  for(var i=0;i<3;i++){
+   var prevP=y[3+((i+2)%3)];
+   d[i]=-y[i]+p.leak+p.alpha*hillRepress(prevP,1,p.n);
+   d[3+i]=-p.beta*(y[3+i]-y[i]);
+  }
+  return d;
+ };
+ return rk4(deriv,p.y0,p.T,p.dt);
+}
+/* ---------- negative feedback ---------- */
+function simulateFeedback(p){
+ p=Object.assign({alpha:6,n:2,leak:0.05,T:60,dt:0.02,y0:[0.1]},p||{});
+ return rk4(function(t,y){return[p.leak+p.alpha*hillRepress(y[0],1,p.n)-y[0]];},p.y0,p.T,p.dt);
+}
+function steadyStateFeedback(p){
+ p=Object.assign({alpha:6,n:2,leak:0.05},p||{});
+ var a=0,b=p.leak+p.alpha+1;
+ function g(x){return p.leak+p.alpha*hillRepress(x,1,p.n)-x;}
+ for(var i=0;i<100;i++){var m=(a+b)/2;if(g(m)>0)a=m;else b=m;}
+ return (a+b)/2;
+}
+/* peak detection on a series [{t,y}] channel idx, after burn-in fraction */
+function analyzeOscillation(series,idx,burnFrac){
+ burnFrac=burnFrac==null?0.4:burnFrac;
+ var start=Math.floor(series.length*burnFrac),peaks=[];
+ for(var i=Math.max(1,start);i<series.length-1;i++){
+  var a=series[i-1].y[idx],b=series[i].y[idx],c=series[i+1].y[idx];
+  if(b>a&&b>=c)peaks.push({t:series[i].t,v:b});
+ }
+ var vals=series.slice(start).map(function(s){return s.y[idx];});
+ var amp=Math.max.apply(null,vals)-Math.min.apply(null,vals);
+ var period=null;
+ if(peaks.length>=2){
+  var diffs=[];for(var j=1;j<peaks.length;j++)diffs.push(peaks[j].t-peaks[j-1].t);
+  period=diffs.reduce(function(s,x){return s+x;},0)/diffs.length;
+ }
+ return{peaks:peaks,amplitude:amp,period:period,
+  oscillating:peaks.length>=2&&amp>0.5};
+}
+var PARTS={
+ toggle:[["prom","P_lac 啟動子"],["rbs","RBS"],["cds","LacI 抑制子"],["term","終止子"],
+         ["prom","P_tet 啟動子"],["rbs","RBS"],["cds","TetR 抑制子"],["term","終止子"]],
+ repressilator:[["prom","P_lac"],["cds","LacI"],["prom","P_tet"],["cds","TetR"],
+                ["prom","P_cI"],["cds","cI"],["term","終止子 ×3"]],
+ feedback:[["prom","自抑制啟動子"],["rbs","RBS"],["cds","抑制子（自回饋）"],["term","終止子"]]
+};
+var SERIES_STYLE={
+ toggle:[{label:"u（LacI）",color:"#ff7ab6",idx:0},{label:"v（TetR）",color:"#6cb8ff",idx:1}],
+ repressilator:[{label:"p1 LacI",color:"#ff7ab6",idx:3},{label:"p2 TetR",color:"#6cb8ff",idx:4},{label:"p3 cI",color:"#57d9a3",idx:5}],
+ feedback:[{label:"x（抑制子）",color:"#ffd166",idx:0}]
+};
+var state={series:null,params:null,circuit:"toggle",pulseCount:0};
+function ctxOf(id){try{var c=document.getElementById(id);return c&&c.getContext?c.getContext("2d"):null;}catch(e){return null;}}
+function drawSeries(series,style){
+ var c=document.getElementById("ts"),x=ctxOf("ts");if(!c||!x||!series)return;
+ var W=c.width,H=c.height,padL=56,padR=16,padT=18,padB=40;
+ x.clearRect(0,0,W,H);
+ var tMax=series[series.length-1].t,yMax=0.1;
+ series.forEach(function(s){style.forEach(function(st){yMax=Math.max(yMax,s.y[st.idx]);});});
+ yMax*=1.12;
+ function X(t){return padL+(W-padL-padR)*t/tMax;}
+ function Y(v){return H-padB-(H-padT-padB)*v/yMax;}
+ x.strokeStyle="#3d2f63";x.lineWidth=1;x.fillStyle="#b3a6d6";x.font="12px system-ui";x.textAlign="right";
+ for(var g=0;g<=4;g++){var v=yMax*g/4;x.beginPath();x.moveTo(padL,Y(v));x.lineTo(W-padR,Y(v));x.stroke();x.fillText(v.toFixed(1),padL-8,Y(v)+4);}
+ x.textAlign="center";
+ for(g=0;g<=4;g++){var t=tMax*g/4;x.fillText(t.toFixed(0),X(t),H-padB+20);}
+ x.fillText("時間 t（無因次）",W/2,H-6);
+ x.save();x.translate(15,H/2);x.rotate(-Math.PI/2);x.fillText("濃度",0,0);x.restore();
+ style.forEach(function(st){
+  x.strokeStyle=st.color;x.lineWidth=2.6;x.beginPath();
+  series.forEach(function(s,i){var px=X(s.t),py=Y(s.y[st.idx]);i?x.lineTo(px,py):x.moveTo(px,py);});
+  x.stroke();
+ });
+}
+function drawPhase(p,series){
+ var c=document.getElementById("phase"),x=ctxOf("phase");if(!c||!x)return;
+ var W=c.width,H=c.height,pad=52;x.clearRect(0,0,W,H);
+ var maxV=p.leak+p.alpha+0.5;
+ function X(u){return pad+(W-2*pad)*u/maxV;}
+ function Y(v){return H-pad-(H-2*pad)*v/maxV;}
+ x.strokeStyle="#3d2f63";x.strokeRect(pad,pad,W-2*pad,H-2*pad);
+ x.fillStyle="#b3a6d6";x.font="13px system-ui";x.textAlign="center";
+ x.fillText("u（LacI）→",W/2,H-14);
+ x.save();x.translate(16,H/2);x.rotate(-Math.PI/2);x.fillText("v（TetR）→",0,0);x.restore();
+ function f(z){return p.leak+p.alpha*hillRepress(z,1,p.n);}
+ /* u-nullcline: u=f(v) param by v ; v-nullcline: v=f(u) */
+ x.lineWidth=2.4;x.strokeStyle="#ff7ab6";x.beginPath();
+ for(var i=0;i<=200;i++){var v=maxV*i/200;i?x.lineTo(X(f(v)),Y(v)):x.moveTo(X(f(v)),Y(v));}x.stroke();
+ x.strokeStyle="#6cb8ff";x.beginPath();
+ for(i=0;i<=200;i++){var u=maxV*i/200;i?x.lineTo(X(u),Y(f(u))):x.moveTo(X(u),Y(f(u)));}x.stroke();
+ if(series){
+  x.strokeStyle="#ffd166";x.lineWidth=2;x.beginPath();
+  series.forEach(function(s,i){i?x.lineTo(X(s.y[0]),Y(s.y[1])):x.moveTo(X(s.y[0]),Y(s.y[1]));});x.stroke();
+ }
+ steadyStatesToggle(p).forEach(function(s){
+  x.fillStyle=s.stable?"#57d9a3":"#ff5f5f";
+  x.beginPath();x.arc(X(s.u),Y(s.v),7,0,7);x.fill();
+  x.strokeStyle="#140d20";x.lineWidth=2;x.stroke();
+ });
+ x.fillStyle="#b3a6d6";x.textAlign="left";
+ x.fillText("粉：u 零斜線　藍：v 零斜線　黃：軌跡　綠點：穩定穩態　紅點：鞍點",pad,30);
+}
+function readParams(){
+ var alpha=+document.getElementById("alpha").value;
+ var eff=alpha*(+document.getElementById("promoter").value)*(+document.getElementById("rbs").value);
+ return{alpha:eff,baseAlpha:alpha,n:+document.getElementById("hillN").value,
+  leak:+document.getElementById("leak").value,beta:+document.getElementById("beta").value,
+  T:+document.getElementById("duration").value};
+}
+function renderParts(){
+ var ckt=document.getElementById("circuit").value;
+ document.getElementById("parts").innerHTML=PARTS[ckt].map(function(p,i){
+  return (i?'<div class="arrow">▼</div>':"")+
+   '<div class="part"><span class="chip '+p[0]+'">'+
+   {prom:"啟動子",rbs:"RBS",cds:"CDS",term:"終止子"}[p[0]]+"</span>"+p[1]+"</div>";
+ }).join("");
+}
+function run(pulse){
+ var ckt=document.getElementById("circuit").value,p=readParams();
+ state.circuit=ckt;state.params=p;
+ var series,regime,steadyTxt="—",periodTxt="—",analysis="";
+ if(ckt==="toggle"){
+  var pp=Object.assign({},p,{y0:[3,0.2]});
+  if(pulse)pp.pulse={start:p.T*0.35,duration:6,strength:2.5,target:"u"};
+  series=simulateToggle(pp);
+  var ss=steadyStatesToggle(p),stable=ss.filter(function(s){return s.stable;});
+  steadyTxt=ss.length+"（"+stable.length+" 穩定）";
+  regime=stable.length>=2?"雙穩態 Bistable":stable.length===1?"單穩態 Monostable":"—";
+  var end=series[series.length-1].y;
+  analysis="零斜線交點 "+ss.length+" 個："+ss.map(function(s){
+   return "("+s.u.toFixed(2)+", "+s.v.toFixed(2)+") λ=["+
+    s.eigenvalues.map(function(e){return e.re.toFixed(2)+(e.im?"±"+Math.abs(e.im).toFixed(2)+"i":"");}).join(", ")+"] "+
+    (s.stable?"穩定":"不穩定（鞍點）");}).join("；")+
+   "。模擬終點 u="+end[0].toFixed(2)+"、v="+end[1].toFixed(2)+
+   (pulse?"（已施加壓制 u 的誘導脈衝，觀察是否翻轉至另一吸引盆）。":"。")+
+   (stable.length>=2?" α 與 n 足夠大、零斜線交於三點，電路具記憶效應。":" 目前參數下僅單一吸引子，提高 α 或 n 可進入雙穩態。");
+  document.getElementById("phaseTitle").textContent="相平面與零斜線（Toggle）";
+  drawPhase(p,series);
+ }else if(ckt==="repressilator"){
+  var rp=Object.assign({},p,{y0:pulse?[4,0,0,2,0,0]:[1,0,0,0,0,0]});
+  series=simulateRepressilator(rp);
+  var osc=analyzeOscillation(series,3);
+  regime=osc.oscillating?"極限環振盪":"趨於穩態";
+  periodTxt=osc.period?osc.period.toFixed(1):"—";
+  analysis="p1 峰值數（後 60%）="+osc.peaks.length+"，振幅="+osc.amplitude.toFixed(2)+
+   (osc.period?"，平均週期≈"+osc.period.toFixed(1)+"。":"。")+
+   (osc.oscillating?" 三基因環狀抑制 + mRNA/蛋白兩階延遲使系統失穩並形成極限環，LacI→TetR→cI 依序輪替表現。":
+    " 目前參數下振盪衰減；提高 α、n 或降低 β（蛋白較慢降解）有助進入振盪區。");
+  document.getElementById("phaseTitle").textContent="相平面（p1 vs p2，Repressilator）";
+  drawPhaseRep(series);
+ }else{
+  series=simulateFeedback(Object.assign({},p,{y0:[0.1]}));
+  var xss=steadyStateFeedback(p);
+  regime="單穩態（穩健）";steadyTxt="1";
+  analysis="負回饋穩態 x*="+xss.toFixed(3)+"（由 α₀+α/(1+xⁿ)=x 解得）。自抑制使表現量對 α 變化不敏感：α 加倍時 x* 增幅遠小於兩倍，這正是負回饋的穩健性（robustness）。";
+  document.getElementById("phaseTitle").textContent="相平面（Toggle 參考圖；切回 Toggle 可互動）";
+  drawPhase(p,null);
+ }
+ state.series=series;
+ document.getElementById("stAlpha").textContent=p.alpha.toFixed(2);
+ document.getElementById("stRegime").textContent=regime;
+ document.getElementById("stSteady").textContent=steadyTxt;
+ document.getElementById("stPeriod").textContent=periodTxt;
+ document.getElementById("analysis").textContent=analysis;
+ document.getElementById("legend").innerHTML=SERIES_STYLE[ckt].map(function(s){
+  return '<span><span class="dot" style="background:'+s.color+'"></span>'+s.label+"</span>";}).join("");
+ drawSeries(series,SERIES_STYLE[ckt]);
+ renderParts();
+}
+function drawPhaseRep(series){
+ var c=document.getElementById("phase"),x=ctxOf("phase");if(!c||!x)return;
+ var W=c.width,H=c.height,pad=52;x.clearRect(0,0,W,H);
+ var maxV=0.1;series.forEach(function(s){maxV=Math.max(maxV,s.y[3],s.y[4]);});maxV*=1.1;
+ function X(u){return pad+(W-2*pad)*u/maxV;}
+ function Y(v){return H-pad-(H-2*pad)*v/maxV;}
+ x.strokeStyle="#3d2f63";x.strokeRect(pad,pad,W-2*pad,H-2*pad);
+ x.fillStyle="#b3a6d6";x.font="13px system-ui";x.textAlign="center";
+ x.fillText("p1（LacI）→",W/2,H-14);
+ x.save();x.translate(16,H/2);x.rotate(-Math.PI/2);x.fillText("p2（TetR）→",0,0);x.restore();
+ x.strokeStyle="#ffd166";x.lineWidth=2.2;x.beginPath();
+ series.forEach(function(s,i){i?x.lineTo(X(s.y[3]),Y(s.y[4])):x.moveTo(X(s.y[3]),Y(s.y[4]));});x.stroke();
+ x.fillStyle="#b3a6d6";x.textAlign="left";
+ x.fillText("閉合迴圈 = 極限環（持續振盪）；螺旋收斂 = 趨於穩態",pad,30);
+}
+function bind(){
+ var labels={alpha:"alphaVal",hillN:"nVal",leak:"leakVal",beta:"betaVal",duration:"tVal"};
+ Object.keys(labels).forEach(function(id){
+  document.getElementById(id).addEventListener("input",function(){
+   var v=+this.value;
+   document.getElementById(labels[id]).textContent=id==="duration"?v:v.toFixed(id==="alpha"?1:2);
+   run(false);
+  });
+ });
+ ["circuit","promoter","rbs"].forEach(function(id){
+  document.getElementById(id).addEventListener("change",function(){
+   if(id==="circuit"){
+    /* sensible defaults per topology */
+    if(this.value==="repressilator"){
+     document.getElementById("alpha").value=10;document.getElementById("alphaVal").textContent="10.0";
+     document.getElementById("hillN").value=3;document.getElementById("nVal").textContent="3.00";
+     document.getElementById("duration").value=120;document.getElementById("tVal").textContent="120";
+    }else{
+     document.getElementById("alpha").value=6;document.getElementById("alphaVal").textContent="6.0";
+     document.getElementById("hillN").value=2;document.getElementById("nVal").textContent="2.00";
+     document.getElementById("duration").value=60;document.getElementById("tVal").textContent="60";
+    }
+   }
+   run(false);
+  });
+ });
+ document.getElementById("runBtn").addEventListener("click",function(){run(false);});
+ document.getElementById("pulseBtn").addEventListener("click",function(){state.pulseCount++;run(true);});
+ run(false);
+}
+window.__app={hillRepress:hillRepress,hillActivate:hillActivate,rk4:rk4,
+ simulateToggle:simulateToggle,simulateRepressilator:simulateRepressilator,
+ simulateFeedback:simulateFeedback,steadyStatesToggle:steadyStatesToggle,
+ steadyStateFeedback:steadyStateFeedback,jacobianToggle:jacobianToggle,
+ eigenvalues2x2:eigenvalues2x2,analyzeOscillation:analyzeOscillation,
+ parts:PARTS,state:state,run:run};
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",bind);else bind();
+</script>
+</body>
+</html>
